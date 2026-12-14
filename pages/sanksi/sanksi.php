@@ -1,30 +1,49 @@
 <?php
 /** @var mysqli $conn */
 
-// 1. Pastikan Session Aktif
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// 2. Menangkap & Mengamankan Nilai Pencarian dari URL
+// Aturan tingkatan terpusat (berdasarkan min_poin)
+$aturan_tingkatan = [
+    'Sangat Berat' => ['min' => 101, 'badge' => 'bg-dark text-white border border-danger'],
+    'Berat'        => ['min' => 51,  'badge' => 'bg-danger text-white'],
+    'Sedang'       => ['min' => 21,  'badge' => 'bg-warning text-dark'],
+    'Ringan'       => ['min' => 0,   'badge' => 'bg-info text-dark'],
+];
+
+function tentukan_tingkatan_poin(int $min_poin, array $aturan): string {
+    foreach ($aturan as $nama => $cfg) {
+        if ($min_poin >= $cfg['min']) {
+            return $nama;
+        }
+    }
+    return 'Ringan';
+}
+
 $cari         = isset($_GET['cari']) ? mysqli_real_escape_string($conn, trim($_GET['cari'])) : '';
-$filter_bobot = isset($_GET['filter_bobot']) ? mysqli_real_escape_string($conn, trim($_GET['filter_bobot'])) : '';
+$filter_bobot = isset($_GET['filter_bobot']) ? trim($_GET['filter_bobot']) : '';
 
-// 3. Ambil List Sanksi untuk Dropdown Dinamis
-$query_dropdown = mysqli_query($conn, "SELECT id, nama_sanksi, min_poin, max_poin FROM sanksi ORDER BY min_poin ASC");
-
-// 4. Menyusun Kondisi Query Utama
+$daftar_kategori = array_keys($aturan_tingkatan);
 $kondisi = "";
 
 if ($cari != '') {
     $kondisi .= " AND nama_sanksi LIKE '%$cari%'";
 }
 
-if ($filter_bobot != '') {
-    $kondisi .= " AND id = '$filter_bobot'";
+if (in_array($filter_bobot, $daftar_kategori, true)) {
+    $idx       = array_search($filter_bobot, $daftar_kategori, true);
+    $min_batas = (int) $aturan_tingkatan[$filter_bobot]['min'];
+    $max_batas = ($idx > 0) ? (int) $aturan_tingkatan[$daftar_kategori[$idx - 1]]['min'] : null;
+
+    if ($max_batas !== null) {
+        $kondisi .= " AND min_poin >= $min_batas AND min_poin < $max_batas";
+    } else {
+        $kondisi .= " AND min_poin >= $min_batas";
+    }
 }
 
-// 5. Eksekusi Query Data Tabel Sanksi
 $sql   = "SELECT id, min_poin, max_poin, nama_sanksi FROM sanksi WHERE 1=1 $kondisi ORDER BY min_poin ASC";
 $query = mysqli_query($conn, $sql);
 
@@ -120,18 +139,14 @@ if (isset($_SESSION['status_pesan'])) {
                 </div>
                 
                 <div class="col-12 col-md-4 col-lg-4">
-                    <select name="filter_bobot" class="form-select">
+                    <select name="filter_bobot" class="form-select" onchange="this.form.submit()">
                         <option value="">-- Semua Tingkatan Sanksi --</option>
-                        <?php 
-                        if ($query_dropdown && mysqli_num_rows($query_dropdown) > 0) {
-                            while ($row_drop = mysqli_fetch_assoc($query_dropdown)) { 
-                                $selected = ($filter_bobot == $row_drop['id']) ? 'selected' : '';
-                                echo "<option value='".$row_drop['id']."' ".$selected.">";
-                                echo htmlspecialchars($row_drop['nama_sanksi'])." (".$row_drop['min_poin']." - ".$row_drop['max_poin']." Poin)";
-                                echo "</option>";
-                            } 
-                        }
-                        ?>
+                        <?php foreach ($daftar_kategori as $kat): ?>
+                            <?php $selected = ($filter_bobot === $kat) ? 'selected' : ''; ?>
+                            <option value="<?= htmlspecialchars($kat); ?>" <?= $selected; ?>>
+                                <?= htmlspecialchars($kat); ?>
+                            </option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 
@@ -148,6 +163,7 @@ if (isset($_SESSION['status_pesan'])) {
             </form>
         </div>
     </div>
+
     <div class="card shadow-sm border-0 mb-3">
         <div class="card-body p-0">
             <div class="table-responsive-custom">
@@ -171,7 +187,8 @@ if (isset($_SESSION['status_pesan'])) {
                             while ($data = mysqli_fetch_assoc($query)) {
                                 $min = intval($data['min_poin']);
                                 $max = intval($data['max_poin']);
-                                $range_poin = $min . " - " . $max . " Poin";
+                                $tingkatan   = tentukan_tingkatan_poin($min, $aturan_tingkatan);
+                                $kelas_badge = $aturan_tingkatan[$tingkatan]['badge'];
                         ?>
                         <tr>
                             <td class="text-center fw-bold"><?= $no++; ?></td>
@@ -182,17 +199,9 @@ if (isset($_SESSION['status_pesan'])) {
                             <td class="fw-bold text-dark"><?= htmlspecialchars($data['nama_sanksi'] ?? ''); ?></td>
                             
                             <td class="text-center text-nowrap">
-                                <?php 
-                                    if ($min >= 150 || strpos(strtolower($data['nama_sanksi']), 'sangat berat') !== false) {
-                                        echo '<span class="badge bg-danger px-3 py-2 w-100 d-inline-block badge-responsive">' . $range_poin . ' (Sangat Berat)</span>';
-                                    } elseif ($min >= 75 || strpos(strtolower($data['nama_sanksi']), 'berat') !== false) {
-                                        echo '<span class="badge bg-warning text-dark px-3 py-2 w-100 d-inline-block badge-responsive">' . $range_poin . ' (Berat)</span>';
-                                    } elseif ($min >= 40 || strpos(strtolower($data['nama_sanksi']), 'sedang') !== false) {
-                                        echo '<span class="badge bg-info text-dark px-3 py-2 w-100 d-inline-block badge-responsive">' . $range_poin . ' (Sedang)</span>';
-                                    } else {
-                                        echo '<span class="badge bg-secondary px-3 py-2 w-100 d-inline-block badge-responsive">' . $range_poin . ' (Ringan)</span>';
-                                    }
-                                ?>
+                                <span class="badge <?= $kelas_badge; ?> px-3 py-2 w-100 d-inline-block badge-responsive">
+                                    <?= htmlspecialchars($tingkatan); ?>
+                                </span>
                             </td>
                             
                             <td class="text-center text-nowrap">
