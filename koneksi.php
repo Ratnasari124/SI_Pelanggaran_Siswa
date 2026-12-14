@@ -2,7 +2,7 @@
 $host = "localhost";
 $user = "root";
 $pass = "";
-$db   = "db_pelanggaran";
+$db   = "buku_pelanggaran";
 
 $conn = mysqli_connect($host, $user, $pass, $db);
 if (!$conn) {
